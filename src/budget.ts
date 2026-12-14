@@ -1,6 +1,10 @@
-import { filterByMonth, roundMoney, totalByCategory } from "./logic.ts";
+import { filterByMonth, totalByCategory } from "./logic.ts";
 import type { Budget, BudgetStatus, Category, Expense } from "./types.ts";
 import { CATEGORIES } from "./types.ts";
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export function setBudget(
   budgets: readonly Budget[],

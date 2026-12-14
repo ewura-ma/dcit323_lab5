@@ -91,10 +91,11 @@ export function validateLimit(body: unknown): Result<{ limit: number }> {
   if (!isPlainObject(body)) {
     return { ok: false, error: MESSAGES.notObject };
   }
-  if (!isMoney(body.limit)) {
-    return { ok: false, error: MESSAGES.limit ?? MESSAGES.amount };
+  const rawLimit = (body as { limit?: unknown }).limit;
+  if (!isMoney(rawLimit)) {
+    return { ok: false, error: MESSAGES.amount };
   }
-  return { ok: true, value: { limit: roundMoney(body.limit) } };
+  return { ok: true, value: { limit: roundMoney(rawLimit) } };
 }
 
 export function validateDraft(

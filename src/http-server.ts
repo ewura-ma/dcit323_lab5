@@ -1,7 +1,7 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { budgetStatus, setBudget } from "./budgets.ts";
 import { findExpense, filterExpenses, updateExpense } from "./expenses.ts";
-import { addCors, readBody, sendJson } from "./http.ts";
+import { addCors, readBody } from "./http.ts";
 import {
   addExpense,
   currentMonth,
@@ -26,16 +26,25 @@ function isCategory(value: string): value is Category {
   return (CATEGORIES as readonly string[]).includes(value);
 }
 
+function parseJsonBody(rawBody: string): unknown {
+  if (!rawBody.trim()) {
+    throw new Error("EMPTY_OR_INVALID_JSON");
+  }
+  try {
+    return JSON.parse(rawBody);
+  } catch {
+    throw new Error("EMPTY_OR_INVALID_JSON");
+  }
+}
+
 export function createHttpApp(options: AppOptions = {}): Server {
   const file = options.expensesFile ?? dataFile();
   const bFile = options.budgetsFile ?? budgetsFile();
 
-  async function handle(
-    req: Parameters<Parameters<typeof createServer>[0]>[0],
-    res: Parameters<Parameters<typeof createServer>[0]>[1],
+    async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
   ): Promise<void> {
-    addCors(res);
-
     const method = (req.method ?? "").toUpperCase();
     if (method === "OPTIONS") {
       res.writeHead(204);
@@ -67,7 +76,7 @@ export function createHttpApp(options: AppOptions = {}): Server {
           return;
         }
         if (monthParam !== null && !isMonth(monthParam)) {
-          sendJson(res, 400, { error: MESSAGES.month });
+          sendJson(res, 400, { error: "Month must be in YYYY-MM format" });
           return;
         }
 
@@ -82,7 +91,8 @@ export function createHttpApp(options: AppOptions = {}): Server {
 
       if (method === "POST") {
         const rawBody = await readBody(req);
-        const parsed = validateDraft(rawBody, todayDate());
+        const parsedJson = parseJsonBody(rawBody);
+        const parsed = validateDraft(parsedJson, todayDate());
         if (!parsed.ok) {
           sendJson(res, 400, { error: parsed.error });
           return;
@@ -121,7 +131,8 @@ export function createHttpApp(options: AppOptions = {}): Server {
           return;
         }
         const rawBody = await readBody(req);
-        const checked = validatePatch(rawBody);
+        const parsedJson = parseJsonBody(rawBody);
+        const checked = validatePatch(parsedJson);
         if (!checked.ok) {
           sendJson(res, 400, { error: checked.error });
           return;
@@ -170,7 +181,7 @@ export function createHttpApp(options: AppOptions = {}): Server {
       }
       const monthParam = url.searchParams.get("month") ?? currentMonth();
       if (!isMonth(monthParam)) {
-        sendJson(res, 400, { error: MESSAGES.month });
+        sendJson(res, 400, { error: "Month must be in YYYY-MM format" });
         return;
       }
       const expenses = await loadExpenses(file);
@@ -191,11 +202,16 @@ export function createHttpApp(options: AppOptions = {}): Server {
         return;
       }
       const rawBody = await readBody(req);
-      if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
-        sendJson(res, 400, { error: MESSAGES.bodyObject });
+      const parsedBody = parseJsonBody(rawBody);
+      if (
+        typeof parsedBody !== "object" ||
+        parsedBody === null ||
+        Array.isArray(parsedBody)
+      ) {
+        sendJson(res, 400, { error: MESSAGES.notObject });
         return;
       }
-      const limitValue = (rawBody as Record<string, unknown>).limit;
+      const limitValue = (parsedBody as Record<string, unknown>).limit;
       if (
         typeof limitValue !== "number" ||
         !Number.isFinite(limitValue) ||
@@ -225,7 +241,7 @@ export function createHttpApp(options: AppOptions = {}): Server {
 
       if (monthParam !== null) {
         if (!isMonth(monthParam)) {
-          sendJson(res, 400, { error: MESSAGES.month });
+          sendJson(res, 400, { error: "Month must be in YYYY-MM format" });
           return;
         }
         sendJson(res, 200, summarize(filterByMonth(expenses, monthParam)));
@@ -253,4 +269,12 @@ export function createHttpApp(options: AppOptions = {}): Server {
   });
 }
 
-export { currentMonth };
+export function sendJson(
+  res: ServerResponse,
+  statusCode: number,
+  payload: unknown,
+): void {
+  res.statusCode = statusCode;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(payload));
+}
